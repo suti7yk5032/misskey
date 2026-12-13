@@ -894,6 +894,7 @@ expiration: "期限"
 startingperiod: "開始期間"
 memo: "メモ"
 priority: "優先度"
+toohigh: "ガビガビ"
 high: "高"
 middle: "中"
 low: "低"
@@ -1475,6 +1476,7 @@ _imageFrameEditor:
 
 _compression:
   _quality:
+    worst: "ネタ品質"
     high: "高品質"
     medium: "中品質"
     low: "低品質"
@@ -1482,6 +1484,7 @@ _compression:
     large: "サイズ大"
     medium: "サイズ中"
     small: "サイズ小"
+    smallest: "サイズ極小"
 
 emojisManager: "絵文字マネージャー"
 recall: "この日の"

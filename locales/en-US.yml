@@ -894,6 +894,7 @@ expiration: "Deadline"
 startingperiod: "Start"
 memo: "Memo"
 priority: "Priority"
+toohigh: "Super low-res"
 high: "High"
 middle: "Medium"
 low: "Low"
@@ -1489,6 +1490,7 @@ _imageFrameEditor:
   failedToLoadImage: "Failed to load image"
 _compression:
   _quality:
+    worst: "Worst quality"
     high: "High quality"
     medium: "Medium quality"
     low: "Low quality"
@@ -1496,6 +1498,7 @@ _compression:
     large: "Large size"
     medium: "Medium size"
     small: "Small size"
+    smallest: "Smallest size"
 _order:
   newest: "Newest First"
   oldest: "Oldest First"

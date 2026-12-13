@@ -72,7 +72,7 @@ export type UploaderItem = {
 	uploaded: Misskey.entities.DriveFile | null;
 	uploadFailed: boolean;
 	aborted: boolean;
-	compressionLevel: 0 | 1 | 2 | 3;
+	compressionLevel: 0 | 1 | 2 | 3 | 4;
 	compressedSize?: number | null;
 	preprocessedFile?: Blob | null;
 	file: File;
@@ -90,7 +90,7 @@ export function getUploadName(item: UploaderItem): string {
 	return item.name + (item.name.endsWith(item.suffix) ? '' : item.suffix);
 }
 
-function getCompressionSettings(level: 0 | 1 | 2 | 3, srcWidth: number, srcHeight: number) {
+function getCompressionSettings(level: 0 | 1 | 2 | 3 | 4, srcWidth: number, srcHeight: number) {
 	const isWebp = isWebpSupported();
 	if (level === 1) {
 		if (isWebp) {
@@ -120,6 +120,11 @@ function getCompressionSettings(level: 0 | 1 | 2 | 3, srcWidth: number, srcHeigh
 		return {
 			maxWidth: 1000,
 			maxHeight: 1000,
+		};
+	} else if (level === 4) {
+		return {
+			maxWidth: 300,
+			maxHeight: 300,
 		};
 	} else {
 		return null;
@@ -479,7 +484,7 @@ export function useUploader(options: {
 			!item.uploading &&
 			!item.uploaded
 		) {
-			function changeCompressionLevel(level: 0 | 1 | 2 | 3) {
+			function changeCompressionLevel(level: 0 | 1 | 2 | 3 | 4) {
 				item.compressionLevel = level;
 				preprocess(item).then(() => {
 					triggerRef(items);
@@ -499,6 +504,8 @@ export function useUploader(options: {
 						text += `: ${i18n.ts.medium}`;
 					} else if (item.compressionLevel === 3) {
 						text += `: ${i18n.ts.high}`;
+					} else if (item.compressionLevel === 4) {
+						text += `: ${i18n.ts.toohigh}`;
 					}
 
 					return text;
@@ -526,6 +533,11 @@ export function useUploader(options: {
 					text: `${i18n.ts.high} (${i18n.ts._compression._quality.low}; ${i18n.ts._compression._size.small})`,
 					active: computed(() => item.compressionLevel === 3),
 					action: () => changeCompressionLevel(3),
+				}, {
+					type: 'radioOption',
+					text: `${i18n.ts.toohigh} (${i18n.ts._compression._quality.worst}; ${i18n.ts._compression._size.smallest})`,
+					active: computed(() => item.compressionLevel === 4),
+					action: () => changeCompressionLevel(4),
 				}],
 			});
 		}
@@ -750,7 +762,7 @@ export function useUploader(options: {
 				mimeType: (isWebpSupported() ? 'image/webp' : 'image/jpeg') as 'image/webp' | 'image/jpeg',
 				maxWidth: compressionSettings.maxWidth,
 				maxHeight: compressionSettings.maxHeight,
-				quality: isWebpSupported() ? 0.85 : 0.8,
+				quality: item.compressionLevel === 4 ? 0.1 : isWebpSupported() ? 0.85 : 0.8,
 			};
 
 			try {
@@ -793,12 +805,17 @@ export function useUploader(options: {
 				format: new mediabunny.Mp4OutputFormat(),
 			});
 
+			const videoTrack = await input.getPrimaryVideoTrack();
+			if (videoTrack === null) throw new Error('No video track found');
+			const inputWidth = await videoTrack.getDisplayWidth();
+
 			const currentConversion = await mediabunny.Conversion.init({
 				input,
 				output,
 				video: {
-					//width: 320, // Height will be deduced automatically to retain aspect ratio
-					bitrate: item.compressionLevel === 1 ? mediabunny.QUALITY_VERY_HIGH : item.compressionLevel === 2 ? mediabunny.QUALITY_MEDIUM : mediabunny.QUALITY_VERY_LOW,
+					width: item.compressionLevel === 4 ? Math.min(320, inputWidth) : item.compressionLevel === 3 ? Math.min(1280, inputWidth) : inputWidth, // Height will be deduced automatically to retain aspect ratio
+					bitrate: item.compressionLevel === 4 ? new mediabunny.Quality('very-low') : item.compressionLevel === 3 ? new mediabunny.Quality('low') : new mediabunny.Quality('medium'), // null means keep original bitrate
+					frameRate: item.compressionLevel === 4 ? 15 : item.compressionLevel === 3 ? 30 : undefined, // null means keep original framerate,
 				},
 				audio: {
 					// Explicitly keep audio (don't discard) and copy it if possible

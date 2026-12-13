@@ -3589,6 +3589,10 @@ export interface Locale extends ILocale {
      */
     "priority": string;
     /**
+     * ガビガビ
+     */
+    "toohigh": string;
+    /**
      * 高
      */
     "high": string;
@@ -5893,6 +5897,10 @@ export interface Locale extends ILocale {
     "_compression": {
         "_quality": {
             /**
+             * ネタ品質
+             */
+            "worst": string;
+            /**
              * 高品質
              */
             "high": string;
@@ -5918,6 +5926,10 @@ export interface Locale extends ILocale {
              * サイズ小
              */
             "small": string;
+            /**
+             * サイズ極小
+             */
+            "smallest": string;
         };
     };
     /**
