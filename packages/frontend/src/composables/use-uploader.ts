@@ -813,8 +813,8 @@ export function useUploader(options: {
 				input,
 				output,
 				video: {
-					width: item.compressionLevel === 4 ? Math.min(320, inputWidth) : item.compressionLevel === 3 ? Math.min(1280, inputWidth) : inputWidth, // Height will be deduced automatically to retain aspect ratio
-					bitrate: item.compressionLevel === 4 ? new mediabunny.Quality('very-low') : item.compressionLevel === 3 ? new mediabunny.Quality('low') : new mediabunny.Quality('medium'), // null means keep original bitrate
+					width: item.compressionLevel === 4 ? Math.min(320, inputWidth) : item.compressionLevel === 3 ? Math.min(1280, inputWidth) : item.compressionLevel === 2 ? Math.min(1920, inputWidth) : inputWidth, // Height will be deduced automatically to retain aspect ratio
+					bitrate: item.compressionLevel === 4 ? new mediabunny.Quality('very-low') : item.compressionLevel === 3 ? new mediabunny.Quality('low') : item.compressionLevel === 2 ? new mediabunny.Quality('medium') : new mediabunny.Quality('high'), // null means keep original bitrate
 					frameRate: item.compressionLevel === 4 ? 15 : item.compressionLevel === 3 ? 30 : undefined, // null means keep original framerate,
 				},
 				audio: {
