@@ -20,6 +20,7 @@ import { uploadFile, UploadAbortedError } from '@/utility/drive.js';
 import * as os from '@/os.js';
 import { isPreviewable, getType } from '@/utility/lightbox.js';
 import { ensureSignin } from '@/i.js';
+import type { ConversionAudioOptions } from 'mediabunny';
 import type { CompressionSettings, ImageCompressionSettings, VideoCompressionSettings } from '@/scripts/compression-settings/index.js';
 import { getImageCompressionConfig, getVideoOutputWidth } from '@/scripts/compression-settings/index.js';
 import { getImageCompressionSummary, getVideoCompressionSummary } from '@/scripts/compression-settings/labels.js';
@@ -95,6 +96,23 @@ export type UploaderItem = {
 
 export function getUploadName(item: UploaderItem): string {
 	return item.name + (item.name.endsWith(item.suffix) ? '' : item.suffix);
+}
+
+/**
+ * WebCodecs の AudioEncoder で指定コーデックをエンコードできるかを判定する。
+ * エンコーダが無い環境で codec を固定して渡すと mediabunny は音声トラックを黙って破棄するため
+ * （discardedTracks: no_encodable_target_codec）、事前に確認してから codec を指定する。
+ */
+async function isAudioCodecEncodable(config: { codec: 'opus' | 'mp4a.40.2'; sampleRate: number; numberOfChannels: number; bitrate: number; }): Promise<boolean> {
+	if (typeof AudioEncoder === 'undefined' || typeof AudioEncoder.isConfigSupported !== 'function') return false;
+
+	try {
+		const support = await AudioEncoder.isConfigSupported(config);
+		return support.supported === true;
+	} catch (err) {
+		console.warn('Failed to check audio encoder support', config.codec, err);
+		return false;
+	}
 }
 
 function getCompressionSettings(level: 0 | 1 | 2 | 3 | 4, srcWidth: number, srcHeight: number) {
@@ -889,15 +907,44 @@ export function useUploader(options: {
 				frameRate: item.compressionLevel === 4 ? 15 : item.compressionLevel === 3 ? 30 : undefined, // undefined means keep original framerate
 			};
 
+			// ガビガビ (level 4) は音声も再エンコードして低ビットレートに落とす。
+			// コーデックは Opus 優先: iOS 18.4 以降の Safari は Opus-in-MP4 を再生できる。
+			// Opus エンコーダが無い環境では AAC、どちらも無ければ音声をコピーする。
+			// （mediabunny は codec を固定して渡すと、そのエンコーダが無い環境で
+			//   音声トラックを黙って破棄する: discardedTracks: no_encodable_target_codec）
+			let audioOptions: ConversionAudioOptions = {
+				// Explicitly keep audio (don't discard) and copy it if possible
+				// without re-encoding to avoid WebCodecs limitations on iOS Safari
+				discard: false,
+			};
+			if (customCompression == null && item.compressionLevel === 4) {
+				const audioTrack = await input.getPrimaryAudioTrack();
+				if (audioTrack != null) {
+					const [sampleRate, numberOfChannels] = await Promise.all([
+						audioTrack.getSampleRate(),
+						audioTrack.getNumberOfChannels(),
+					]);
+					for (const candidate of [
+						{ webCodec: 'opus', codec: 'opus' },
+						{ webCodec: 'mp4a.40.2', codec: 'aac' },
+					] as const) {
+						if (await isAudioCodecEncodable({ codec: candidate.webCodec, sampleRate, numberOfChannels, bitrate: 32_000 })) {
+							audioOptions = {
+								discard: false,
+								codec: candidate.codec,
+								quality: new mediabunny.Quality({ bitrate: 32_000 }),
+							};
+							break;
+						}
+					}
+				}
+			}
+
 			const currentConversion = await mediabunny.Conversion.init({
 				input,
 				output,
 				video: videoOptions,
-				audio: {
-					// Explicitly keep audio (don't discard) and copy it if possible
-					// without re-encoding to avoid WebCodecs limitations on iOS Safari
-					discard: false,
-				},
+				audio: audioOptions,
 			});
 
 			currentConversion.onProgress = newProgress => item.preprocessProgress = newProgress;

@@ -39,6 +39,7 @@ docker-compose.yml
 /compose.yml
 .devcontainer/compose.yml
 !/.devcontainer/compose.yml
+/compose.podman.yml
 
 # misskey
 /build
