@@ -5932,6 +5932,100 @@ export interface Locale extends ILocale {
             "smallest": string;
         };
     };
+    "_compressionEditor": {
+        /**
+         * 圧縮のカスタム設定
+         */
+        "title": string;
+        /**
+         * 解像度
+         */
+        "resolution": string;
+        /**
+         * 品質
+         */
+        "quality": string;
+        /**
+         * フレームレート
+         */
+        "frameRate": string;
+        /**
+         * ビットレート
+         */
+        "bitrate": string;
+        /**
+         * 元のアスペクト比を保ったまま出力サイズを指定します。
+         */
+        "resolution_caption": string;
+        /**
+         * ビットレート相当の画質プリセットです。右ほど高画質・大サイズになります。
+         */
+        "bitrate_caption": string;
+        /**
+         * 出力サイズ: {width} × {height}
+         */
+        "outputSize": ParameterizedString<"width" | "height">;
+        /**
+         * 元サイズ: {width} × {height}
+         */
+        "sourceSize": ParameterizedString<"width" | "height">;
+        /**
+         * 元ファイルを解析中…
+         */
+        "sourceLoading": string;
+        /**
+         * 元ファイルの情報を取得できませんでした
+         */
+        "sourceUnavailable": string;
+        /**
+         * 解像度 {resolution}% / 品質 {quality}%
+         */
+        "imageSummary": ParameterizedString<"resolution" | "quality">;
+        /**
+         * {resolution} / {frameRate}fps / {quality}
+         */
+        "videoSummary": ParameterizedString<"resolution" | "frameRate" | "quality">;
+        "_resolutionPreset": {
+            /**
+             * オリジナル
+             */
+            "original": string;
+            /**
+             * FHD
+             */
+            "fhd": string;
+            /**
+             * HD
+             */
+            "hd": string;
+            /**
+             * SD
+             */
+            "sd": string;
+        };
+        "_qualityPreset": {
+            /**
+             * 最低
+             */
+            "veryLow": string;
+            /**
+             * 低
+             */
+            "low": string;
+            /**
+             * 中
+             */
+            "medium": string;
+            /**
+             * 高
+             */
+            "high": string;
+            /**
+             * 最高
+             */
+            "veryHigh": string;
+        };
+    };
     /**
      * 絵文字マネージャー
      */

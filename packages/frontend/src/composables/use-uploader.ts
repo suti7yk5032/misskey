@@ -20,6 +20,9 @@ import { uploadFile, UploadAbortedError } from '@/utility/drive.js';
 import * as os from '@/os.js';
 import { isPreviewable, getType } from '@/utility/lightbox.js';
 import { ensureSignin } from '@/i.js';
+import type { CompressionSettings, ImageCompressionSettings, VideoCompressionSettings } from '@/scripts/compression-settings/index.js';
+import { getImageCompressionConfig, getVideoOutputWidth } from '@/scripts/compression-settings/index.js';
+import { getImageCompressionSummary, getVideoCompressionSummary } from '@/scripts/compression-settings/labels.js';
 
 export type UploaderFeatures = {
 	imageEditing?: boolean;
@@ -73,6 +76,10 @@ export type UploaderItem = {
 	uploadFailed: boolean;
 	aborted: boolean;
 	compressionLevel: 0 | 1 | 2 | 3 | 4;
+	/** 画像のカスタム圧縮設定 (指定時は compressionLevel より優先) */
+	imageCompression?: ImageCompressionSettings | null;
+	/** 動画のカスタム圧縮設定 (指定時は compressionLevel より優先) */
+	videoCompression?: VideoCompressionSettings | null;
 	compressedSize?: number | null;
 	preprocessedFile?: Blob | null;
 	file: File;
@@ -174,6 +181,8 @@ export function useUploader(options: {
 			uploaded: null,
 			uploadFailed: false,
 			compressionLevel: IMAGE_EDITING_SUPPORTED_TYPES.includes(file.type) ? prefer.s.defaultImageCompressionLevel : VIDEO_COMPRESSION_SUPPORTED_TYPES.includes(file.type) ? prefer.s.defaultVideoCompressionLevel : 0,
+			imageCompression: null,
+			videoCompression: null,
 			watermarkPreset,
 			watermarkLayers: watermarkPreset?.layers ?? null,
 			imageFrameParams: null,
@@ -484,10 +493,42 @@ export function useUploader(options: {
 			!item.uploading &&
 			!item.uploaded
 		) {
+			const hasCustomCompression = computed(() => item.imageCompression != null || item.videoCompression != null);
+
 			function changeCompressionLevel(level: 0 | 1 | 2 | 3 | 4) {
 				item.compressionLevel = level;
+				item.imageCompression = null;
+				item.videoCompression = null;
 				preprocess(item).then(() => {
 					triggerRef(items);
+				});
+			}
+
+			function changeCustomCompression(settings: CompressionSettings) {
+				if (settings.kind === 'image') {
+					item.imageCompression = settings.settings;
+					item.videoCompression = null;
+				} else {
+					item.videoCompression = settings.settings;
+					item.imageCompression = null;
+				}
+				preprocess(item).then(() => {
+					triggerRef(items);
+				});
+			}
+
+			async function openCompressionEditor() {
+				const isImage = IMAGE_EDITING_SUPPORTED_TYPES.includes(item.file.type);
+				const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkCompressionSettingsDialog.vue').then(x => x.default), {
+					kind: isImage ? 'image' : 'video',
+					file: item.file,
+					image: item.imageCompression ?? null,
+					video: item.videoCompression ?? null,
+				}, {
+					ok: (settings) => {
+						changeCustomCompression(settings);
+					},
+					closed: () => dispose(),
 				});
 			}
 
@@ -496,7 +537,9 @@ export function useUploader(options: {
 				text: computed(() => {
 					let text = i18n.ts.compress;
 
-					if (item.compressionLevel === 0 || item.compressionLevel == null) {
+					if (hasCustomCompression.value) {
+						text += `: ${i18n.ts.custom}`;
+					} else if (item.compressionLevel === 0 || item.compressionLevel == null) {
 						text += `: ${i18n.ts.none}`;
 					} else if (item.compressionLevel === 1) {
 						text += `: ${i18n.ts.low}`;
@@ -510,34 +553,51 @@ export function useUploader(options: {
 
 					return text;
 				}),
+				caption: computed(() => {
+					if (item.imageCompression != null) return getImageCompressionSummary(item.imageCompression);
+					if (item.videoCompression != null) return getVideoCompressionSummary(item.videoCompression);
+					return '';
+				}),
 				type: 'parent',
 				children: [{
 					type: 'radioOption',
 					text: i18n.ts.none,
-					active: computed(() => item.compressionLevel === 0 || item.compressionLevel == null),
+					active: computed(() => !hasCustomCompression.value && (item.compressionLevel === 0 || item.compressionLevel == null)),
 					action: () => changeCompressionLevel(0),
 				}, {
 					type: 'divider',
 				}, {
 					type: 'radioOption',
 					text: `${i18n.ts.low} (${i18n.ts._compression._quality.high}; ${i18n.ts._compression._size.large})`,
-					active: computed(() => item.compressionLevel === 1),
+					active: computed(() => !hasCustomCompression.value && item.compressionLevel === 1),
 					action: () => changeCompressionLevel(1),
 				}, {
 					type: 'radioOption',
 					text: `${i18n.ts.medium} (${i18n.ts._compression._quality.medium}; ${i18n.ts._compression._size.medium})`,
-					active: computed(() => item.compressionLevel === 2),
+					active: computed(() => !hasCustomCompression.value && item.compressionLevel === 2),
 					action: () => changeCompressionLevel(2),
 				}, {
 					type: 'radioOption',
 					text: `${i18n.ts.high} (${i18n.ts._compression._quality.low}; ${i18n.ts._compression._size.small})`,
-					active: computed(() => item.compressionLevel === 3),
+					active: computed(() => !hasCustomCompression.value && item.compressionLevel === 3),
 					action: () => changeCompressionLevel(3),
 				}, {
 					type: 'radioOption',
 					text: `${i18n.ts.toohigh} (${i18n.ts._compression._quality.worst}; ${i18n.ts._compression._size.smallest})`,
-					active: computed(() => item.compressionLevel === 4),
+					active: computed(() => !hasCustomCompression.value && item.compressionLevel === 4),
 					action: () => changeCompressionLevel(4),
+				}, {
+					type: 'divider',
+				}, {
+					type: 'button',
+					icon: 'ti ti-sliders',
+					text: i18n.ts._compressionEditor.title,
+					// NOTE: active を付けると MkMenu がクリックを「選択済み項目の閉じる操作」として扱い、
+					// action を実行しなくなる（MkMenu.vue の item.active ? close(false) : clicked(...)）。
+					// カスタム選択中でも設定をやり直せるように、選択状態は親項目のラベルと caption で示す。
+					action: () => {
+						openCompressionEditor();
+					},
 				}],
 			});
 		}
@@ -754,15 +814,23 @@ export function useUploader(options: {
 		item.compressedSize = null;
 		item.suffix = '';
 
-		const compressionSettings = getCompressionSettings(item.compressionLevel, imageBitmap.width, imageBitmap.height);
-		const needsCompress = item.compressionLevel !== 0 && compressionSettings && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type) && !(await isAnimated(preprocessedFile));
+		const customCompression = item.imageCompression ?? null;
+		const presetCompressionSettings = getCompressionSettings(item.compressionLevel, imageBitmap.width, imageBitmap.height);
+		const compressionSettings = customCompression != null
+			? getImageCompressionConfig(customCompression, imageBitmap.width, imageBitmap.height)
+			: presetCompressionSettings != null ? {
+				maxWidth: presetCompressionSettings.maxWidth,
+				maxHeight: presetCompressionSettings.maxHeight,
+				quality: item.compressionLevel === 4 ? 0.1 : isWebpSupported() ? 0.85 : 0.8,
+			} : null;
+		const needsCompress = compressionSettings != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type) && !(await isAnimated(preprocessedFile));
 
-		if (needsCompress) {
+		if (needsCompress && compressionSettings != null) {
 			const config = {
 				mimeType: (isWebpSupported() ? 'image/webp' : 'image/jpeg') as 'image/webp' | 'image/jpeg',
 				maxWidth: compressionSettings.maxWidth,
 				maxHeight: compressionSettings.maxHeight,
-				quality: item.compressionLevel === 4 ? 0.1 : isWebpSupported() ? 0.85 : 0.8,
+				quality: compressionSettings.quality,
 			};
 
 			try {
@@ -788,7 +856,8 @@ export function useUploader(options: {
 	async function preprocessForVideo(item: UploaderItem): Promise<void> {
 		let preprocessedFile: Blob | File = item.file;
 
-		const needsCompress = item.compressionLevel !== 0 && VIDEO_COMPRESSION_SUPPORTED_TYPES.includes(preprocessedFile.type);
+		const customCompression = item.videoCompression ?? null;
+		const needsCompress = (customCompression != null || item.compressionLevel !== 0) && VIDEO_COMPRESSION_SUPPORTED_TYPES.includes(preprocessedFile.type);
 
 		if (needsCompress) {
 			const mediabunny = await import('mediabunny');
@@ -809,14 +878,21 @@ export function useUploader(options: {
 			if (videoTrack === null) throw new Error('No video track found');
 			const inputWidth = await videoTrack.getDisplayWidth();
 
+			const videoOptions = customCompression != null ? {
+				// 横幅のみ指定し、高さはアスペクト比から自動算出させる
+				width: getVideoOutputWidth(customCompression, inputWidth),
+				quality: new mediabunny.Quality(customCompression.quality),
+				frameRate: customCompression.frameRate,
+			} : {
+				width: item.compressionLevel === 4 ? Math.min(320, inputWidth) : item.compressionLevel === 3 ? Math.min(1280, inputWidth) : item.compressionLevel === 2 ? Math.min(1920, inputWidth) : inputWidth, // Height will be deduced automatically to retain aspect ratio
+				quality: new mediabunny.Quality(item.compressionLevel === 4 ? 'very-low' : item.compressionLevel === 3 ? 'low' : item.compressionLevel === 2 ? 'medium' : 'high'),
+				frameRate: item.compressionLevel === 4 ? 15 : item.compressionLevel === 3 ? 30 : undefined, // undefined means keep original framerate
+			};
+
 			const currentConversion = await mediabunny.Conversion.init({
 				input,
 				output,
-				video: {
-					width: item.compressionLevel === 4 ? Math.min(320, inputWidth) : item.compressionLevel === 3 ? Math.min(1280, inputWidth) : item.compressionLevel === 2 ? Math.min(1920, inputWidth) : inputWidth, // Height will be deduced automatically to retain aspect ratio
-					bitrate: item.compressionLevel === 4 ? new mediabunny.Quality('very-low') : item.compressionLevel === 3 ? new mediabunny.Quality('low') : item.compressionLevel === 2 ? new mediabunny.Quality('medium') : new mediabunny.Quality('high'), // null means keep original bitrate
-					frameRate: item.compressionLevel === 4 ? 15 : item.compressionLevel === 3 ? 30 : undefined, // null means keep original framerate,
-				},
+				video: videoOptions,
 				audio: {
 					// Explicitly keep audio (don't discard) and copy it if possible
 					// without re-encoding to avoid WebCodecs limitations on iOS Safari
